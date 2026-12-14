@@ -58,8 +58,13 @@ db_model_path(::Type{RefpropRES2025}) = joinpath("RefpropRES", "RefpropRES2025_[
 function RefpropRES2025(components, eos=nothing; userlocations=String[], ce_userlocations=String[], verbose=false)
     _components = CL.format_components(components)
 
-    _eos = _build_multifluid(_components, eos)
-    
+    _eos = try
+        _build_multifluid(_components, eos)
+    catch e
+        @warn "Failed to build EOS for components $(join(_components,',')): $e"
+        _build_multifluid(_components, eos; estimate_mixing=:lb)
+    end
+
     params_dict = _get_empty_params_dict()
     for prop in [Viscosity(), ThermalConductivity()]
         _userlocations = prop in keys(userlocations) ? userlocations[prop] : String[]
@@ -100,14 +105,3 @@ function scaling_model(param::RefpropRES2025Param{<:ThermalConductivity}, s, x=Z
     return powerseries_scaling_model(param, s, x, (1.0, 1.5, 2.0, 2.5))
 end
 
-function thermal_conductivity_residual2025(param::RefpropRES2025Param{<:ThermalConductivity}, eos, s, λ, T, ϱ, z = Z1; inverse=false)
-    k = !inverse ? 1 : -1
-    
-    sˢ = scaling_variable(param, s, z)
-    Mw = CL.mw(eos)
-    m = Mw * 1e-3 / NA
-    y = (z .* Mw) / sum(z .* Mw)
-    mₘᵢₓ = sum(y .* sqrt.(m))^2
-
-    return λ / ((ϱ*NA)^(2/3) * kB)^k * sqrt(mₘᵢₓ/(kB*T))^k * sˢ^(k*2/3)
-end
